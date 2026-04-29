@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>White Noise Mixer</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="topbar" aria-label="Application status">
+        <div>
+          <p class="eyebrow">Noise color lab</p>
+          <h1>White Noise Mixer</h1>
+        </div>
+        <div class="status-cluster">
+          <div class="status-pill">
+            <span class="status-dot" id="audioDot"></span>
+            <span id="audioStatus">Stopped</span>
+          </div>
+          <button class="primary-action" id="powerButton" type="button">Start Audio</button>
+        </div>
+      </section>
+
+      <section class="workspace" aria-label="Mixer workspace">
+        <section class="mixer-panel" aria-labelledby="mixerHeading">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Mix</p>
+              <h2 id="mixerHeading">Noise Colors</h2>
+            </div>
+            <button class="random-action" id="randomizeButton" type="button" aria-label="Randomize mix" title="Randomize mix">
+              Randomize
+            </button>
+          </div>
+
+          <div class="sliders" id="sliders" aria-label="Noise color levels"></div>
+        </section>
+
+        <aside class="control-panel" aria-label="Randomization controls">
+          <section class="section-block">
+            <div class="panel-heading compact">
+              <div>
+                <p class="eyebrow">Automation</p>
+                <h2>Randomizer</h2>
+              </div>
+              <button class="secondary-action" id="resetButton" type="button">Reset</button>
+            </div>
+
+            <div class="segmented" role="radiogroup" aria-label="Randomization mode">
+              <label>
+                <input type="radio" name="mode" value="manual" checked />
+                <span>Manual</span>
+              </label>
+              <label>
+                <input type="radio" name="mode" value="fixed" />
+                <span>Fixed</span>
+              </label>
+              <label>
+                <input type="radio" name="mode" value="variable" />
+                <span>Variable</span>
+              </label>
+            </div>
+          </section>
+
+          <section class="section-block" aria-labelledby="fixedHeading">
+            <h3 id="fixedHeading">Fixed Interval</h3>
+            <label class="field-row" for="fixedInterval">
+              <span>Every</span>
+              <span class="number-field">
+                <input id="fixedInterval" type="number" min="2" max="300" step="1" value="10" />
+                <span>s</span>
+              </span>
+            </label>
+          </section>
+
+          <section class="section-block" aria-labelledby="variableHeading">
+            <h3 id="variableHeading">Variable Interval</h3>
+            <div class="field-grid">
+              <label for="meanInterval">
+                <span>Mean</span>
+                <input id="meanInterval" type="number" min="2" max="300" step="1" value="12" />
+              </label>
+              <label for="varianceInterval">
+                <span>Variance</span>
+                <input id="varianceInterval" type="number" min="0" max="120" step="1" value="8" />
+              </label>
+              <label for="minInterval">
+                <span>Min</span>
+                <input id="minInterval" type="number" min="1" max="300" step="1" value="5" />
+              </label>
+              <label for="maxInterval">
+                <span>Max</span>
+                <input id="maxInterval" type="number" min="2" max="600" step="1" value="25" />
+              </label>
+            </div>
+            <label class="field-row" for="distributionSelect">
+              <span>Shape</span>
+              <select id="distributionSelect">
+                <option value="normal">Normal</option>
+                <option value="uniform">Uniform</option>
+                <option value="exponential">Soft random</option>
+              </select>
+            </label>
+          </section>
+
+          <section class="section-block timing-strip" aria-label="Next randomization">
+            <div>
+              <span class="metric-label">Next</span>
+              <strong id="nextChange">Off</strong>
+            </div>
+            <div>
+              <span class="metric-label">Last interval</span>
+              <strong id="lastInterval">--</strong>
+            </div>
+          </section>
+        </aside>
+      </section>
+
+      <section class="bottom-meter" aria-label="Output controls">
+        <label class="master-control" for="masterGain">
+          <span>Output</span>
+          <input id="masterGain" type="range" min="0" max="1" step="0.01" value="0.55" />
+        </label>
+        <div class="meter-shell" aria-label="Output meter">
+          <div class="meter-fill" id="meterFill"></div>
+        </div>
+        <strong class="db-readout" id="dbReadout">-inf dBFS</strong>
+      </section>
+    </main>
+
+    <script src="app.js" type="module"></script>
+  </body>
+</html>

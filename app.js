@@ -1,0 +1,337 @@
+const noiseColors = [
+  { id: "white", label: "White", color: "#f3efe4", value: 0.34 },
+  { id: "pink", label: "Pink", color: "#ff7a95", value: 0.44 },
+  { id: "brown", label: "Brown", color: "#b17a45", value: 0.3 },
+  { id: "blue", label: "Blue", color: "#55c7ff", value: 0.26 },
+  { id: "violet", label: "Violet", color: "#b35cff", value: 0.2 },
+  { id: "grey", label: "Grey", color: "#b6b1aa", value: 0.28 },
+  { id: "green", label: "Green", color: "#67d783", value: 0.38 },
+  { id: "red", label: "Red", color: "#ef5d52", value: 0.22 },
+];
+
+const state = {
+  context: null,
+  worklet: null,
+  analyser: null,
+  master: null,
+  isRunning: false,
+  timerId: null,
+  nextAt: null,
+  lastInterval: null,
+  mode: "manual",
+  levels: Object.fromEntries(noiseColors.map((item) => [item.id, item.value])),
+};
+
+const elements = {
+  sliders: document.querySelector("#sliders"),
+  randomizeButton: document.querySelector("#randomizeButton"),
+  resetButton: document.querySelector("#resetButton"),
+  powerButton: document.querySelector("#powerButton"),
+  audioDot: document.querySelector("#audioDot"),
+  audioStatus: document.querySelector("#audioStatus"),
+  masterGain: document.querySelector("#masterGain"),
+  fixedInterval: document.querySelector("#fixedInterval"),
+  meanInterval: document.querySelector("#meanInterval"),
+  varianceInterval: document.querySelector("#varianceInterval"),
+  minInterval: document.querySelector("#minInterval"),
+  maxInterval: document.querySelector("#maxInterval"),
+  distributionSelect: document.querySelector("#distributionSelect"),
+  nextChange: document.querySelector("#nextChange"),
+  lastInterval: document.querySelector("#lastInterval"),
+  meterFill: document.querySelector("#meterFill"),
+  dbReadout: document.querySelector("#dbReadout"),
+};
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function formatPercent(value) {
+  return `${Math.round(value * 100)}`;
+}
+
+function renderSliders() {
+  elements.sliders.innerHTML = "";
+
+  for (const item of noiseColors) {
+    const strip = document.createElement("label");
+    strip.className = "color-strip";
+    strip.style.setProperty("--track-color", item.color);
+    strip.style.setProperty("--level", `${item.value * 100}%`);
+    strip.htmlFor = `${item.id}Range`;
+
+    const wrap = document.createElement("span");
+    wrap.className = "slider-wrap";
+
+    const input = document.createElement("input");
+    input.id = `${item.id}Range`;
+    input.className = "color-range";
+    input.type = "range";
+    input.min = "0";
+    input.max = "1";
+    input.step = "0.01";
+    input.value = String(item.value);
+    input.dataset.id = item.id;
+    input.setAttribute("aria-label", `${item.label} noise level`);
+
+    const label = document.createElement("span");
+    label.className = "color-label";
+    label.textContent = item.label;
+
+    const value = document.createElement("span");
+    value.className = "level-value";
+    value.id = `${item.id}Value`;
+    value.textContent = formatPercent(item.value);
+
+    wrap.append(input);
+    strip.append(wrap, label, value);
+    elements.sliders.append(strip);
+  }
+}
+
+async function startAudio() {
+  if (!state.context) {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    state.context = new AudioContext();
+    await state.context.audioWorklet.addModule("noise-worklet.js");
+
+    state.worklet = new AudioWorkletNode(state.context, "color-noise-processor");
+    state.master = state.context.createGain();
+    state.analyser = state.context.createAnalyser();
+    state.analyser.fftSize = 1024;
+    state.analyser.smoothingTimeConstant = 0.72;
+
+    state.master.gain.value = Number(elements.masterGain.value);
+    state.worklet.connect(state.master);
+    state.master.connect(state.analyser);
+    state.analyser.connect(state.context.destination);
+    sendAudioState();
+  }
+
+  if (state.context.state !== "running") {
+    await state.context.resume();
+  }
+
+  state.isRunning = true;
+  updateAudioStatus();
+}
+
+async function toggleAudio() {
+  if (!state.isRunning) {
+    await startAudio();
+    return;
+  }
+
+  await state.context.suspend();
+  state.isRunning = false;
+  updateAudioStatus();
+}
+
+function updateAudioStatus() {
+  elements.audioDot.classList.toggle("is-on", state.isRunning);
+  elements.audioStatus.textContent = state.isRunning ? "Playing" : "Stopped";
+  elements.powerButton.textContent = state.isRunning ? "Stop Audio" : "Start Audio";
+}
+
+function sendAudioState() {
+  if (!state.worklet) return;
+
+  state.worklet.port.postMessage({
+    type: "set-state",
+    levels: state.levels,
+    master: Number(elements.masterGain.value),
+  });
+}
+
+function setLevel(id, value) {
+  state.levels[id] = clamp(value, 0, 1);
+  const slider = document.querySelector(`#${id}Range`);
+  const readout = document.querySelector(`#${id}Value`);
+  const strip = slider?.closest(".color-strip");
+
+  if (slider) slider.value = String(state.levels[id]);
+  if (readout) readout.textContent = formatPercent(state.levels[id]);
+  if (strip) strip.style.setProperty("--level", `${state.levels[id] * 100}%`);
+
+  sendAudioState();
+}
+
+function randomMix() {
+  const weights = noiseColors.map(() => Math.pow(Math.random(), 1.75));
+  const peak = Math.max(...weights, 0.01);
+  const floor = 0.04 + Math.random() * 0.08;
+
+  noiseColors.forEach((item, index) => {
+    const shaped = floor + (weights[index] / peak) * (0.42 + Math.random() * 0.5);
+    setLevel(item.id, clamp(shaped, 0, 1));
+  });
+}
+
+function resetMix() {
+  for (const item of noiseColors) {
+    setLevel(item.id, item.value);
+  }
+}
+
+function getNumber(input, fallback) {
+  const value = Number(input.value);
+  return Number.isFinite(value) ? value : fallback;
+}
+
+function sampleNormal() {
+  const u = 1 - Math.random();
+  const v = Math.random();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
+function getVariableIntervalSeconds() {
+  const min = Math.max(1, getNumber(elements.minInterval, 5));
+  const max = Math.max(min + 1, getNumber(elements.maxInterval, 25));
+  const mean = clamp(getNumber(elements.meanInterval, 12), min, max);
+  const variance = Math.max(0, getNumber(elements.varianceInterval, 8));
+  const shape = elements.distributionSelect.value;
+
+  if (shape === "uniform") {
+    return min + Math.random() * (max - min);
+  }
+
+  if (shape === "exponential") {
+    const normalized = -Math.log(1 - Math.random());
+    return clamp(min + normalized * Math.max(1, mean - min), min, max);
+  }
+
+  return clamp(mean + sampleNormal() * Math.sqrt(variance), min, max);
+}
+
+function getNextIntervalSeconds() {
+  if (state.mode === "fixed") {
+    return clamp(getNumber(elements.fixedInterval, 10), 2, 300);
+  }
+
+  if (state.mode === "variable") {
+    return getVariableIntervalSeconds();
+  }
+
+  return null;
+}
+
+function clearAutomation() {
+  if (state.timerId) {
+    window.clearTimeout(state.timerId);
+  }
+  state.timerId = null;
+  state.nextAt = null;
+  state.lastInterval = null;
+  elements.nextChange.textContent = "Off";
+  elements.lastInterval.textContent = "--";
+}
+
+function scheduleAutomation() {
+  clearAutomation();
+  const seconds = getNextIntervalSeconds();
+  if (!seconds) return;
+
+  state.lastInterval = seconds;
+  state.nextAt = performance.now() + seconds * 1000;
+  elements.lastInterval.textContent = `${seconds.toFixed(1)}s`;
+
+  state.timerId = window.setTimeout(() => {
+    randomMix();
+    scheduleAutomation();
+  }, seconds * 1000);
+}
+
+function handleModeChange(mode) {
+  state.mode = mode;
+  if (mode === "manual") {
+    clearAutomation();
+  } else {
+    scheduleAutomation();
+  }
+}
+
+function updateCountdown() {
+  if (!state.nextAt) {
+    elements.nextChange.textContent = "Off";
+  } else {
+    const remaining = Math.max(0, (state.nextAt - performance.now()) / 1000);
+    elements.nextChange.textContent = `${remaining.toFixed(1)}s`;
+  }
+
+  window.requestAnimationFrame(updateCountdown);
+}
+
+function updateMeter() {
+  if (!state.analyser) {
+    elements.meterFill.style.width = "0%";
+    elements.dbReadout.textContent = "-inf dBFS";
+    window.requestAnimationFrame(updateMeter);
+    return;
+  }
+
+  const buffer = new Float32Array(state.analyser.fftSize);
+  state.analyser.getFloatTimeDomainData(buffer);
+
+  let sum = 0;
+  for (const sample of buffer) {
+    sum += sample * sample;
+  }
+
+  const rms = Math.sqrt(sum / buffer.length);
+  const db = 20 * Math.log10(Math.max(rms, 0.00001));
+  const width = clamp((db + 60) / 60, 0, 1) * 100;
+  elements.meterFill.style.width = `${width.toFixed(1)}%`;
+  elements.dbReadout.textContent = `${db.toFixed(1)} dBFS`;
+
+  window.requestAnimationFrame(updateMeter);
+}
+
+function bindEvents() {
+  elements.powerButton.addEventListener("click", () => {
+    toggleAudio().catch((error) => {
+      elements.audioStatus.textContent = "Audio blocked";
+      console.error(error);
+    });
+  });
+
+  elements.randomizeButton.addEventListener("click", randomMix);
+  elements.resetButton.addEventListener("click", resetMix);
+
+  elements.masterGain.addEventListener("input", () => {
+    if (state.master) {
+      state.master.gain.setTargetAtTime(Number(elements.masterGain.value), state.context.currentTime, 0.02);
+    }
+    sendAudioState();
+  });
+
+  elements.sliders.addEventListener("input", (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement) || !target.dataset.id) return;
+    setLevel(target.dataset.id, Number(target.value));
+  });
+
+  document.querySelectorAll('input[name="mode"]').forEach((input) => {
+    input.addEventListener("change", () => {
+      if (input.checked) handleModeChange(input.value);
+    });
+  });
+
+  [
+    elements.fixedInterval,
+    elements.meanInterval,
+    elements.varianceInterval,
+    elements.minInterval,
+    elements.maxInterval,
+    elements.distributionSelect,
+  ].forEach((input) => {
+    input.addEventListener("change", () => {
+      if (state.mode !== "manual") scheduleAutomation();
+    });
+  });
+}
+
+renderSliders();
+bindEvents();
+updateAudioStatus();
+updateCountdown();
+updateMeter();
