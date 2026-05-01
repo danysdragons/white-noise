@@ -13,6 +13,8 @@ class ColorNoiseProcessor extends AudioWorkletProcessor {
     };
     this.levels = { ...this.targets };
     this.master = 0.55;
+    this.fadeSeconds = 1.2;
+    this.smoothing = this.getSmoothing(this.fadeSeconds);
     this.pink = { b0: 0, b1: 0, b2: 0, b3: 0, b4: 0, b5: 0, b6: 0 };
     this.brown = 0;
     this.red = 0;
@@ -26,7 +28,13 @@ class ColorNoiseProcessor extends AudioWorkletProcessor {
       if (event.data?.type !== "set-state") return;
       this.targets = { ...this.targets, ...event.data.levels };
       this.master = event.data.master ?? this.master;
+      this.fadeSeconds = Math.max(0.05, Math.min(20, event.data.fadeSeconds ?? this.fadeSeconds));
+      this.smoothing = this.getSmoothing(this.fadeSeconds);
     };
+  }
+
+  getSmoothing(seconds) {
+    return 1 - Math.exp(-1 / (sampleRate * seconds));
   }
 
   random() {
@@ -60,7 +68,7 @@ class ColorNoiseProcessor extends AudioWorkletProcessor {
 
     for (let i = 0; i < left.length; i += 1) {
       for (const key of Object.keys(this.targets)) {
-        this.levels[key] += (this.targets[key] - this.levels[key]) * 0.0016;
+        this.levels[key] += (this.targets[key] - this.levels[key]) * this.smoothing;
       }
 
       const white = this.random();

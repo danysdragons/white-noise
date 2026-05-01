@@ -9,6 +9,49 @@ const noiseColors = [
   { id: "red", label: "Red", color: "#ef5d52", value: 0.22 },
 ];
 
+const presets = {
+  balanced: {
+    white: 0.34,
+    pink: 0.44,
+    brown: 0.3,
+    blue: 0.26,
+    violet: 0.2,
+    grey: 0.28,
+    green: 0.38,
+    red: 0.22,
+  },
+  deep: {
+    white: 0.08,
+    pink: 0.28,
+    brown: 0.78,
+    blue: 0.04,
+    violet: 0.02,
+    grey: 0.18,
+    green: 0.12,
+    red: 0.46,
+  },
+  bright: {
+    white: 0.42,
+    pink: 0.18,
+    brown: 0.04,
+    blue: 0.68,
+    violet: 0.58,
+    grey: 0.22,
+    green: 0.1,
+    red: 0.02,
+  },
+  soft: {
+    white: 0.2,
+    pink: 0.34,
+    brown: 0.26,
+    blue: 0.08,
+    violet: 0.04,
+    grey: 0.42,
+    green: 0.16,
+    red: 0.08,
+  },
+};
+
 const state = {
   context: null,
   worklet: null,
@@ -20,6 +63,7 @@ const state = {
   lastInterval: null,
   mode: "manual",
   levels: Object.fromEntries(noiseColors.map((item) => [item.id, item.value])),
+  locks: Object.fromEntries(noiseColors.map((item) => [item.id, false])),
 };
 
 const elements = {
@@ -36,6 +80,10 @@ const elements = {
   minInterval: document.querySelector("#minInterval"),
   maxInterval: document.querySelector("#maxInterval"),
   distributionSelect: document.querySelector("#distributionSelect"),
+  randomMinLevel: document.querySelector("#randomMinLevel"),
+  randomMaxLevel: document.querySelector("#randomMaxLevel"),
+  driftAmount: document.querySelector("#driftAmount"),
+  fadeSeconds: document.querySelector("#fadeSeconds"),
   nextChange: document.querySelector("#nextChange"),
   lastInterval: document.querySelector("#lastInterval"),
   meterFill: document.querySelector("#meterFill"),
@@ -54,14 +102,20 @@ function renderSliders() {
   elements.sliders.innerHTML = "";
 
   for (const item of noiseColors) {
-    const strip = document.createElement("label");
+    const strip = document.createElement("div");
     strip.className = "color-strip";
     strip.style.setProperty("--track-color", item.color);
     strip.style.setProperty("--level", `${item.value * 100}%`);
-    strip.htmlFor = `${item.id}Range`;
+    strip.setAttribute("role", "group");
+    strip.setAttribute("aria-label", `${item.label} noise controls`);
 
     const wrap = document.createElement("span");
     wrap.className = "slider-wrap";
+    wrap.dataset.sliderId = item.id;
+
+    const thumb = document.createElement("span");
+    thumb.className = "slider-thumb";
+    thumb.setAttribute("aria-hidden", "true");
 
     const input = document.createElement("input");
     input.id = `${item.id}Range`;
@@ -78,13 +132,22 @@ function renderSliders() {
     label.className = "color-label";
     label.textContent = item.label;
 
+    const lockButton = document.createElement("button");
+    lockButton.className = "lock-action";
+    lockButton.type = "button";
+    lockButton.dataset.lockId = item.id;
+    lockButton.setAttribute("aria-pressed", "false");
+    lockButton.setAttribute("aria-label", `Lock ${item.label} during randomize`);
+    lockButton.title = `Lock ${item.label} during randomize`;
+    lockButton.textContent = "Lock";
+
     const value = document.createElement("span");
     value.className = "level-value";
     value.id = `${item.id}Value`;
     value.textContent = formatPercent(item.value);
 
-    wrap.append(input);
-    strip.append(wrap, label, value);
+    wrap.append(thumb, input);
+    strip.append(wrap, label, lockButton, value);
     elements.sliders.append(strip);
   }
 }
@@ -140,6 +203,7 @@ function sendAudioState() {
     type: "set-state",
     levels: state.levels,
     master: Number(elements.masterGain.value),
+    fadeSeconds: clamp(getNumber(elements.fadeSeconds, 1.2), 0.05, 20),
   });
 }
 
@@ -157,19 +221,85 @@ function setLevel(id, value) {
 }
 
 function randomMix() {
+  const low = clamp(getNumber(elements.randomMinLevel, 5), 0, 100) / 100;
+  const high = clamp(getNumber(elements.randomMaxLevel, 85), 1, 100) / 100;
+  const minLevel = Math.min(low, high);
+  const maxLevel = Math.max(low, high);
+  const drift = clamp(getNumber(elements.driftAmount, 100), 0, 100) / 100;
   const weights = noiseColors.map(() => Math.pow(Math.random(), 1.75));
   const peak = Math.max(...weights, 0.01);
-  const floor = 0.04 + Math.random() * 0.08;
+  const floor = minLevel + Math.random() * Math.min(0.08, maxLevel - minLevel);
 
   noiseColors.forEach((item, index) => {
-    const shaped = floor + (weights[index] / peak) * (0.42 + Math.random() * 0.5);
-    setLevel(item.id, clamp(shaped, 0, 1));
+    if (state.locks[item.id]) return;
+
+    const range = Math.max(0, maxLevel - floor);
+    const generated = floor + (weights[index] / peak) * range * (0.74 + Math.random() * 0.26);
+    const shaped = state.levels[item.id] + (generated - state.levels[item.id]) * drift;
+    setLevel(item.id, clamp(shaped, minLevel, maxLevel));
   });
 }
 
 function resetMix() {
   for (const item of noiseColors) {
     setLevel(item.id, item.value);
+  }
+}
+
+function setLevelFromPointer(event, sliderWrap) {
+  const id = sliderWrap.dataset.sliderId;
+  if (!id) return;
+
+  const rect = sliderWrap.getBoundingClientRect();
+  const position = clamp((event.clientY - rect.top) / rect.height, 0, 1);
+  setLevel(id, 1 - position);
+}
+
+function startSliderDrag(event) {
+  if (!(event.target instanceof Element)) return;
+  const sliderWrap = event.target.closest(".slider-wrap");
+  if (!sliderWrap) return;
+
+  event.preventDefault();
+  setLevelFromPointer(event, sliderWrap);
+  sliderWrap.setPointerCapture?.(event.pointerId);
+  sliderWrap.classList.add("is-dragging");
+
+  const handleMove = (moveEvent) => setLevelFromPointer(moveEvent, sliderWrap);
+  const stopDrag = () => {
+    sliderWrap.classList.remove("is-dragging");
+    window.removeEventListener("pointermove", handleMove);
+    window.removeEventListener("pointerup", stopDrag);
+    window.removeEventListener("pointercancel", stopDrag);
+  };
+
+  window.addEventListener("pointermove", handleMove);
+  window.addEventListener("pointerup", stopDrag);
+  window.addEventListener("pointercancel", stopDrag);
+}
+
+function applyPreset(name) {
+  const preset = presets[name];
+  if (!preset) return;
+
+  for (const item of noiseColors) {
+    if (state.locks[item.id]) continue;
+    setLevel(item.id, preset[item.id]);
+  }
+}
+
+function toggleLock(id) {
+  state.locks[id] = !state.locks[id];
+  const button = document.querySelector(`[data-lock-id="${id}"]`);
+  const strip = button?.closest(".color-strip");
+
+  if (button) {
+    button.setAttribute("aria-pressed", String(state.locks[id]));
+    button.textContent = state.locks[id] ? "Locked" : "Lock";
+  }
+
+  if (strip) {
+    strip.classList.toggle("is-locked", state.locks[id]);
   }
 }
 
@@ -310,6 +440,18 @@ function bindEvents() {
     setLevel(target.dataset.id, Number(target.value));
   });
 
+  elements.sliders.addEventListener("click", (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLButtonElement) || !target.dataset.lockId) return;
+    toggleLock(target.dataset.lockId);
+  });
+
+  elements.sliders.addEventListener("pointerdown", startSliderDrag);
+
+  document.querySelectorAll("[data-preset]").forEach((button) => {
+    button.addEventListener("click", () => applyPreset(button.dataset.preset));
+  });
+
   document.querySelectorAll('input[name="mode"]').forEach((input) => {
     input.addEventListener("change", () => {
       if (input.checked) handleModeChange(input.value);
@@ -323,8 +465,10 @@ function bindEvents() {
     elements.minInterval,
     elements.maxInterval,
     elements.distributionSelect,
+    elements.fadeSeconds,
   ].forEach((input) => {
     input.addEventListener("change", () => {
+      sendAudioState();
       if (state.mode !== "manual") scheduleAutomation();
     });
   });

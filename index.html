@@ -104,6 +104,38 @@
             </label>
           </section>
 
+          <section class="section-block" aria-labelledby="mixShapeHeading">
+            <h3 id="mixShapeHeading">Mix Shape</h3>
+            <div class="field-grid">
+              <label for="randomMinLevel">
+                <span>Low</span>
+                <input id="randomMinLevel" type="number" min="0" max="100" step="1" value="5" />
+              </label>
+              <label for="randomMaxLevel">
+                <span>High</span>
+                <input id="randomMaxLevel" type="number" min="1" max="100" step="1" value="85" />
+              </label>
+              <label for="driftAmount">
+                <span>Drift</span>
+                <input id="driftAmount" type="number" min="0" max="100" step="1" value="100" />
+              </label>
+              <label for="fadeSeconds">
+                <span>Morph</span>
+                <input id="fadeSeconds" type="number" min="0.05" max="20" step="0.05" value="1.2" />
+              </label>
+            </div>
+          </section>
+
+          <section class="section-block" aria-labelledby="presetHeading">
+            <h3 id="presetHeading">Presets</h3>
+            <div class="preset-grid" aria-label="Preset mixes">
+              <button class="preset-action" type="button" data-preset="balanced">Balanced</button>
+              <button class="preset-action" type="button" data-preset="deep">Deep</button>
+              <button class="preset-action" type="button" data-preset="bright">Bright</button>
+              <button class="preset-action" type="button" data-preset="soft">Soft</button>
+            </div>
+          </section>
+
           <section class="section-block timing-strip" aria-label="Next randomization">
             <div>
               <span class="metric-label">Next</span>
