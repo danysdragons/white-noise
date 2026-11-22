@@ -67,6 +67,7 @@ const state = {
 };
 
 const elements = {
+  themeSelect: document.querySelector("#themeSelect"),
   sliders: document.querySelector("#sliders"),
   randomizeButton: document.querySelector("#randomizeButton"),
   resetButton: document.querySelector("#resetButton"),
@@ -89,6 +90,33 @@ const elements = {
   meterFill: document.querySelector("#meterFill"),
   dbReadout: document.querySelector("#dbReadout"),
 };
+
+function bindTheme() {
+  const storageKey = "white-noise-theme";
+  const { themeSelect } = elements;
+  const applyTheme = () => {
+    document.documentElement.dataset.theme = themeSelect.value;
+  };
+
+  try {
+    const savedTheme = localStorage.getItem(storageKey);
+    if (Array.from(themeSelect.options).some((option) => option.value === savedTheme)) {
+      themeSelect.value = savedTheme;
+    }
+  } catch {
+    // The picker also works when browser storage is unavailable.
+  }
+  applyTheme();
+
+  themeSelect.addEventListener("change", () => {
+    applyTheme();
+    try {
+      localStorage.setItem(storageKey, themeSelect.value);
+    } catch {
+      // Keep the selected theme for the current page.
+    }
+  });
+}
 
 function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
@@ -155,20 +183,27 @@ function renderSliders() {
 async function startAudio() {
   if (!state.context) {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
-    state.context = new AudioContext();
-    await state.context.audioWorklet.addModule("noise-worklet.js");
+    const context = new AudioContext();
+    try {
+      await context.resume();
+      await loadNoiseProcessor(context);
 
-    state.worklet = new AudioWorkletNode(state.context, "color-noise-processor");
-    state.master = state.context.createGain();
-    state.analyser = state.context.createAnalyser();
-    state.analyser.fftSize = 1024;
-    state.analyser.smoothingTimeConstant = 0.72;
+      const worklet = new AudioWorkletNode(context, "color-noise-processor");
+      const master = context.createGain();
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.smoothingTimeConstant = 0.72;
 
-    state.master.gain.value = Number(elements.masterGain.value);
-    state.worklet.connect(state.master);
-    state.master.connect(state.analyser);
-    state.analyser.connect(state.context.destination);
-    sendAudioState();
+      master.gain.value = Number(elements.masterGain.value);
+      worklet.connect(master);
+      master.connect(analyser);
+      analyser.connect(context.destination);
+      Object.assign(state, { context, worklet, master, analyser });
+      sendAudioState();
+    } catch (error) {
+      await context.close().catch(() => {});
+      throw error;
+    }
   }
 
   if (state.context.state !== "running") {
@@ -177,6 +212,10 @@ async function startAudio() {
 
   state.isRunning = true;
   updateAudioStatus();
+}
+
+async function loadNoiseProcessor(context) {
+  await context.audioWorklet.addModule("noise-worklet.js");
 }
 
 async function toggleAudio() {
@@ -417,11 +456,16 @@ function updateMeter() {
 }
 
 function bindEvents() {
-  elements.powerButton.addEventListener("click", () => {
-    toggleAudio().catch((error) => {
+  elements.powerButton.addEventListener("click", async () => {
+    elements.powerButton.disabled = true;
+    try {
+      await toggleAudio();
+    } catch (error) {
       elements.audioStatus.textContent = "Audio blocked";
       console.error(error);
-    });
+    } finally {
+      elements.powerButton.disabled = false;
+    }
   });
 
   elements.randomizeButton.addEventListener("click", randomMix);
@@ -474,6 +518,7 @@ function bindEvents() {
   });
 }
 
+bindTheme();
 renderSliders();
 bindEvents();
 updateAudioStatus();

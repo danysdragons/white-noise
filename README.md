@@ -8,6 +8,8 @@ The app deploys from `main` with GitHub Actions. Every push to `main` uploads th
 
 ## Run
 
+Serve the folder locally:
+
 ```sh
 python3 -m http.server 8000
 ```
