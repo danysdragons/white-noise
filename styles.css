@@ -280,8 +280,7 @@ h3 {
   color: var(--text);
   transition:
     transform 160ms ease,
-    border-color 160ms ease,
-    background 160ms ease;
+    border-color 160ms ease;
 }
 
 .primary-action {
